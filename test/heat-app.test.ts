@@ -3,10 +3,13 @@ import { fixture, html } from '@open-wc/testing';
 import '../src/components/heat-app.ts';
 import type { HeatApp } from '../src/components/heat-app.ts';
 
-test('<heat-app> renders the app heading', async () => {
+test('<heat-app> renders the toolbar brand', async () => {
   const el = await fixture<HeatApp>(html`<heat-app></heat-app>`);
-  const heading = el.shadowRoot?.querySelector('h1');
-  expect(heading?.textContent).toContain('Low-Temperature Designer');
+  await el.updateComplete;
+  const toolbar = el.shadowRoot?.querySelector('heat-toolbar');
+  expect(toolbar?.shadowRoot?.querySelector('.brand')?.textContent).toContain(
+    'Heat',
+  );
 });
 
 test('<heat-app> provides a store with a default flow temperature', async () => {

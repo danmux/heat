@@ -1,17 +1,20 @@
 import { LitElement, html, css } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { provide } from '@lit/context';
 import { baseStyles, tokens } from '../styles/tokens.ts';
 import { HeatingStore, heatingStoreContext } from '../state/store.ts';
-import { formatTemp } from '../utils/format.ts';
+import { EditorState, editorStateContext } from '../state/selected.ts';
+import './layout/heat-toolbar.ts';
+import './layout/heat-sidebar.ts';
+import './layout/heat-statusbar.ts';
+import './dialogs/heat-project-dialog.ts';
+import './dialogs/heat-import-export.ts';
 
 /**
- * Root application shell.
- *
- * This is the one fully-wired example component: it owns the {@link HeatingStore}
- * and provides it to descendants via context, and renders the app frame. The
- * actual design panels (room form, results table, system settings…) are the
- * next components to add under `src/components/`.
+ * Root application shell. Owns the single {@link HeatingStore} and the
+ * transient {@link EditorState}, provides both via context, lays out the
+ * toolbar / sidebar / editor / statusbar, and hosts the project + import/export
+ * dialogs. The floor-plan editor fills the centre from Phase 2 onward.
  */
 @customElement('heat-app')
 export class HeatApp extends LitElement {
@@ -20,37 +23,24 @@ export class HeatApp extends LitElement {
     baseStyles,
     css`
       :host {
-        display: block;
-        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
         background: var(--color-bg);
         color: var(--color-text);
         font-family: var(--font-sans);
       }
-
-      header {
-        padding: var(--space-lg) var(--space-xl);
-        border-bottom: 1px solid var(--color-surface);
+      .body {
+        flex: 1;
+        display: flex;
+        min-height: 0;
       }
-
-      h1 {
-        margin: 0;
-        font-size: 1.4rem;
-      }
-
-      h1 .accent {
-        color: var(--color-accent);
-      }
-
-      .tagline {
-        margin: var(--space-xs) 0 0;
-        color: var(--color-muted);
-        font-size: 0.9rem;
-      }
-
       main {
+        flex: 1;
+        min-width: 0;
+        overflow: auto;
         padding: var(--space-xl);
       }
-
       .placeholder {
         max-width: 42rem;
         padding: var(--space-lg);
@@ -58,41 +48,74 @@ export class HeatApp extends LitElement {
         border-radius: var(--radius);
         line-height: 1.6;
       }
-
       code {
         color: var(--color-accent);
       }
     `,
   ];
 
-  /** Single source of truth for the current design, shared via context. */
+  /** Single source of truth for the current project, shared via context. */
   @provide({ context: heatingStoreContext })
   @property({ attribute: false })
   store = new HeatingStore();
 
+  /** Transient editor state (tool, active floor, selection), shared via context. */
+  @provide({ context: editorStateContext })
+  @property({ attribute: false })
+  editor = new EditorState();
+
+  @state() private projectsOpen = false;
+  @state() private ioOpen = false;
+
+  private readonly onStoreChange = (): void => this.requestUpdate();
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.store.addEventListener('change', this.onStoreChange);
+    void this.store.init();
+  }
+
+  override disconnectedCallback(): void {
+    this.store.removeEventListener('change', this.onStoreChange);
+    super.disconnectedCallback();
+  }
+
   override render() {
-    const { flowTempC } = this.store.project.design;
+    const project = this.store.project;
+    const roomCount = project.floors.reduce((n, f) => n + f.rooms.length, 0);
     return html`
-      <header>
-        <h1>Heat <span class="accent">·</span> Low-Temperature Designer</h1>
-        <p class="tagline">
-          Size emitters and balance a low-flow-temperature system.
-        </p>
-      </header>
-      <main>
-        <section class="placeholder">
-          <p>
-            Project scaffold is ready. Design flow temperature is currently
-            <strong>${formatTemp(flowTempC)}</strong>.
-          </p>
-          <p>
-            Build out the design UI by adding components under
-            <code>src/components/</code> — e.g. a room form, a system-settings
-            panel, and a results table — each consuming the shared store via
-            <code>@consume({ context: heatingStoreContext })</code>.
-          </p>
-        </section>
-      </main>
+      <heat-toolbar
+        @new-project=${() => void this.store.newProject('New project')}
+        @open-projects=${() => (this.projectsOpen = true)}
+        @import-project=${() => (this.ioOpen = true)}
+        @export-project=${() => (this.ioOpen = true)}
+      ></heat-toolbar>
+      <div class="body">
+        <heat-sidebar></heat-sidebar>
+        <main>
+          <section class="placeholder">
+            <p>
+              <strong>${project.meta.name}</strong> — ${project.floors.length}
+              floor(s), ${roomCount} room(s).
+            </p>
+            <p>
+              Edit the design conditions in the sidebar. The drag-and-drop
+              floor-plan editor lands here in the next phase. Use
+              <code>Projects…</code>, <code>Import</code>, and
+              <code>Export</code> to manage and round-trip projects.
+            </p>
+          </section>
+        </main>
+      </div>
+      <heat-statusbar></heat-statusbar>
+      <heat-project-dialog
+        .open=${this.projectsOpen}
+        @close=${() => (this.projectsOpen = false)}
+      ></heat-project-dialog>
+      <heat-import-export
+        .open=${this.ioOpen}
+        @close=${() => (this.ioOpen = false)}
+      ></heat-import-export>
     `;
   }
 }
