@@ -9,6 +9,24 @@
       name="description"
       content="Design and size low-temperature heating systems."
     />
+    <style>
+      /* Global reset: the component's own reset lives in its shadow DOM, so
+         clear the browser's default body margin (which otherwise shows as a
+         white border) and let the app fill the viewport. */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: #0f1720; /* --color-bg */
+        color-scheme: dark;
+      }
+      heat-app {
+        display: block;
+        min-height: 100vh;
+      }
+    </style>
   </head>
   <body>
     <heat-app></heat-app>
