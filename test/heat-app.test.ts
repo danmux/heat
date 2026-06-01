@@ -11,5 +11,5 @@ test('<heat-app> renders the app heading', async () => {
 
 test('<heat-app> provides a store with a default flow temperature', async () => {
   const el = await fixture<HeatApp>(html`<heat-app></heat-app>`);
-  expect(el.store.system.flowTempC).toBe(45);
+  expect(el.store.project.design.flowTempC).toBe(45);
 });

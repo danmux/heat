@@ -71,7 +71,7 @@ export class HeatApp extends LitElement {
   store = new HeatingStore();
 
   override render() {
-    const { flowTempC } = this.store.system;
+    const { flowTempC } = this.store.project.design;
     return html`
       <header>
         <h1>Heat <span class="accent">·</span> Low-Temperature Designer</h1>

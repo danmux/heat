@@ -34,6 +34,34 @@ export default [
     },
   },
   {
+    // Pure layers must never import Lit/DOM or anything under components/.
+    // This is the testability guarantee (see docs/plan/01).
+    files: [
+      'src/calc/**/*.ts',
+      'src/geometry/**/*.ts',
+      'src/data/**/*.ts',
+      'src/types/**/*.ts',
+      'src/constants/**/*.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['lit', 'lit/*', '@lit/*'],
+              message: 'Pure layer must not import Lit.',
+            },
+            {
+              group: ['**/components/*'],
+              message: 'Pure layer must not import components.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['test/**/*.ts', 'vite.config.ts'],
     languageOptions: {
       globals: {
