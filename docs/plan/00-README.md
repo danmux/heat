@@ -56,5 +56,9 @@ into the full app **without** discarding its conventions.
 
 ## Status
 
-Planning complete; implementation not yet started. Begin with **Phase 0** in
-[`07-roadmap.md`](07-roadmap.md).
+**Implementation complete — Phases 0–7 all delivered** (see
+[`07-roadmap.md`](07-roadmap.md)). The pure model/calc/geometry engine, the
+multi-floor SVG floor-plan editor, constructions + auto-classification,
+heat-loss results/overlay/chart, emitters with the undersized flag, system mass
+flow, and the pipework graph with Darcy-Weisbach pressure drops are all in
+place, with `npm run lint && npm run test && npm run build` green.
