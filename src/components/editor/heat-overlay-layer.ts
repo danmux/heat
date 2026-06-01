@@ -8,7 +8,7 @@ import { svg, type TemplateResult } from 'lit';
 import type { Room } from '../../types/rooms.ts';
 import type { RoomResult } from '../../types/results.ts';
 import type { ViewBox } from './viewbox.ts';
-import { viewScale } from './viewbox.ts';
+import { LABEL_FONT_MM } from './viewbox.ts';
 import { formatFlow } from '../../utils/format.ts';
 
 export interface OverlayLayerProps {
@@ -18,8 +18,8 @@ export interface OverlayLayerProps {
 }
 
 export function renderOverlayLayer(props: OverlayLayerProps): TemplateResult {
-  const scale = viewScale(props.vb);
-  const font = scale * 13;
+  // Fixed model-space size so labels scale with the drawing on zoom.
+  const font = LABEL_FONT_MM;
   return svg`<g class="overlay-layer" pointer-events="none">
     ${props.rooms.map((room) => {
       const result = props.results.get(room.id);

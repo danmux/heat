@@ -10,7 +10,12 @@ import type {
   PlacedEmitter,
 } from '../../types/emitters.ts';
 import type { ViewBox } from './viewbox.ts';
-import { viewScale } from './viewbox.ts';
+import {
+  viewScale,
+  LABEL_FONT_MM,
+  EMITTER_W_MM,
+  EMITTER_H_MM,
+} from './viewbox.ts';
 
 export interface EmittersLayerProps {
   emitters: PlacedEmitter[];
@@ -21,9 +26,11 @@ export interface EmittersLayerProps {
 }
 
 export function renderEmittersLayer(props: EmittersLayerProps): TemplateResult {
+  // `scale` (screen-constant) is only for strokes/dashes; the radiator glyph
+  // itself uses fixed model-space dimensions so it scales with the drawing.
   const scale = viewScale(props.vb);
-  const w = scale * 60;
-  const h = scale * 18;
+  const w = EMITTER_W_MM;
+  const h = EMITTER_H_MM;
 
   return svg`<g class="emitters-layer">
     ${props.zones.map((zone) => {
@@ -45,7 +52,7 @@ export function renderEmittersLayer(props: EmittersLayerProps): TemplateResult {
         <rect
           data-emitter-id=${emitter.id}
           x=${emitter.at.xMm - w / 2} y=${emitter.at.yMm - h / 2}
-          width=${w} height=${h} rx=${scale * 3}
+          width=${w} height=${h} rx=${h * 0.1}
           fill=${color} fill-opacity="0.85"
           stroke=${selected ? 'var(--color-selected)' : 'var(--color-bg)'}
           stroke-width=${scale * (selected ? 3 : 1)}
@@ -53,7 +60,7 @@ export function renderEmittersLayer(props: EmittersLayerProps): TemplateResult {
         ${
           type
             ? svg`<text x=${emitter.at.xMm} y=${emitter.at.yMm + h * 0.9}
-              text-anchor="middle" font-size=${scale * 9}
+              text-anchor="middle" font-size=${LABEL_FONT_MM * 0.7}
               fill="var(--color-muted)" pointer-events="none"
             >${type.name}${emitter.countOrLengthOverride && emitter.countOrLengthOverride !== 1 ? ` ×${emitter.countOrLengthOverride}` : ''}</text>`
             : null

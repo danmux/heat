@@ -13,7 +13,12 @@ import type {
 } from '../../types/pipework.ts';
 import type { PipeResult } from '../../types/results.ts';
 import type { ViewBox } from './viewbox.ts';
-import { viewScale } from './viewbox.ts';
+import {
+  viewScale,
+  LABEL_FONT_MM,
+  HEAT_SOURCE_MM,
+  PIPE_NODE_R_MM,
+} from './viewbox.ts';
 
 export interface PipesLayerProps {
   nodes: Map<string, PipeNode>;
@@ -77,12 +82,12 @@ function renderSection(
     ${lines}
     ${
       section.isRiser
-        ? svg`<text x=${mid.x} y=${mid.y - scale * 6} text-anchor="middle" font-size=${scale * 10} fill="var(--color-warn)" pointer-events="none">⇅ riser</text>`
+        ? svg`<text x=${mid.x} y=${mid.y - LABEL_FONT_MM * 0.5} text-anchor="middle" font-size=${LABEL_FONT_MM * 0.75} fill="var(--color-warn)" pointer-events="none">⇅ riser</text>`
         : null
     }
     ${
       result
-        ? svg`<text x=${mid.x} y=${mid.y + scale * 12} text-anchor="middle" font-size=${scale * 9} fill="var(--color-muted)" pointer-events="none">${result.pressureDropKpa.toFixed(1)} kPa</text>`
+        ? svg`<text x=${mid.x} y=${mid.y + LABEL_FONT_MM} text-anchor="middle" font-size=${LABEL_FONT_MM * 0.7} fill="var(--color-muted)" pointer-events="none">${result.pressureDropKpa.toFixed(1)} kPa</text>`
         : null
     }
   </g>`;
@@ -94,7 +99,7 @@ function renderNode(
   scale: number,
 ): TemplateResult | null {
   if (node.kind === 'heat-source') return null; // drawn separately
-  const r = scale * (node.kind === 'tee' ? 4 : 3);
+  const r = PIPE_NODE_R_MM * (node.kind === 'tee' ? 1 : 0.75);
   const pending = node.id === props.pendingNodeId;
   return svg`<circle
     data-node-id=${node.id}
@@ -110,13 +115,13 @@ function renderHeatSource(
 ): TemplateResult | null {
   const hs = props.heatSource;
   if (!hs) return null;
-  const s = scale * 12;
+  const s = HEAT_SOURCE_MM / 2;
   return svg`<g data-source="1" data-node-id=${hs.pipeNodeId}>
     <rect x=${hs.at.xMm - s} y=${hs.at.yMm - s} width=${s * 2} height=${s * 2}
-      rx=${scale * 2} fill="var(--color-warn)" stroke="var(--color-bg)"
+      rx=${s * 0.15} fill="var(--color-warn)" stroke="var(--color-bg)"
       stroke-width=${scale} data-source="1" />
-    <text x=${hs.at.xMm} y=${hs.at.yMm + scale * 4} text-anchor="middle"
-      font-size=${scale * 11} font-weight="700" fill="var(--color-bg)"
+    <text x=${hs.at.xMm} y=${hs.at.yMm + LABEL_FONT_MM * 0.3} text-anchor="middle"
+      font-size=${LABEL_FONT_MM * 0.85} font-weight="700" fill="var(--color-bg)"
       pointer-events="none">${hs.kind === 'heat-pump' ? 'HP' : 'B'}</text>
   </g>`;
 }

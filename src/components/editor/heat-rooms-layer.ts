@@ -10,7 +10,7 @@ import type { ExposureKind, WallSide } from '../../types/geometry.ts';
 import { WALL_SIDES } from '../../types/geometry.ts';
 import type { Room, WallSegment } from '../../types/rooms.ts';
 import type { ViewBox } from './viewbox.ts';
-import { viewScale } from './viewbox.ts';
+import { viewScale, LABEL_FONT_MM } from './viewbox.ts';
 import { right, bottom } from '../../geometry/rect.ts';
 import { wallLine } from '../../geometry/segments.ts';
 
@@ -44,7 +44,8 @@ function renderRoom(
   const { xMm, yMm, wMm, hMm } = room.rect;
   const cx = xMm + wMm / 2;
   const cy = yMm + hMm / 2;
-  const font = scale * 13;
+  // Labels use a fixed model-space size so they scale with the drawing on zoom.
+  const font = LABEL_FONT_MM;
   const dims = `${(wMm / 1000).toFixed(2)} × ${(hMm / 1000).toFixed(2)} m`;
 
   return svg`<g class="room" data-room-id=${room.id}>
