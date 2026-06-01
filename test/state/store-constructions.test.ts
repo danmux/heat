@@ -56,3 +56,17 @@ test('setWallConstruction updates the wall and its solid thickness', () => {
   expect(wall.constructionId).toBe('std-wall-stone');
   expect(wall.thicknessMm).toBe(500);
 });
+
+test('each wall holds its own construction independently', () => {
+  const store = freshStore();
+  const roomId = store.project.floors[0].rooms[0].id;
+  store.setWallConstruction(roomId, 'north', 'std-wall-stone', 500);
+  store.setWallConstruction(roomId, 'east', 'std-window-triple-glazed');
+  const walls = store.project.floors[0].rooms[0].walls;
+  expect(walls.north.constructionId).toBe('std-wall-stone');
+  expect(walls.north.thicknessMm).toBe(500);
+  expect(walls.east.constructionId).toBe('std-window-triple-glazed');
+  // The untouched walls keep the default and are not affected.
+  expect(walls.south.constructionId).toBe('std-wall-solid-brick-single');
+  expect(walls.west.constructionId).toBe('std-wall-solid-brick-single');
+});

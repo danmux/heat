@@ -5,6 +5,7 @@ import {
   EditorController,
 } from '../../state/store-controller.ts';
 import type { Room, RoomType } from '../../types/rooms.ts';
+import type { WallSide } from '../../types/geometry.ts';
 import { WALL_SIDES } from '../../types/geometry.ts';
 import { ROOM_TYPE_DEFAULTS } from '../../data/room-type-defaults.ts';
 import '../common/heat-number-field.ts';
@@ -15,6 +16,13 @@ import './heat-ceiling-panel.ts';
 const ROOM_TYPE_OPTIONS = (Object.keys(ROOM_TYPE_DEFAULTS) as RoomType[]).map(
   (t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }),
 );
+
+const WALL_LABELS: Record<WallSide, string> = {
+  north: 'North wall',
+  east: 'East wall',
+  south: 'South wall',
+  west: 'West wall',
+};
 
 /** Contextual panel for the selected room: name, type, dimensions, height.
  * Manual dimension entry is authoritative (snapping is only a convenience). */
@@ -128,23 +136,9 @@ export class HeatRoomPanel extends LitElement {
         ></heat-number-field>
       </div>
 
-      <heat-construction-picker
-        label="Walls"
-        .value=${room.walls.north.constructionId}
-        .kinds=${['wall']}
-        @value-change=${(e: CustomEvent<string>) =>
-          this.setAllWalls(room, e.detail)}
-      ></heat-construction-picker>
-      ${this.isSolidWall(room)
-        ? html`<heat-number-field
-            label="Wall thickness"
-            unit="mm"
-            step="10"
-            .value=${room.walls.north.thicknessMm ?? 0}
-            @value-change=${(e: CustomEvent<number>) =>
-              this.setAllWalls(room, room.walls.north.constructionId, e.detail)}
-          ></heat-number-field>`
-        : null}
+      <h3>Walls</h3>
+      ${WALL_SIDES.map((side) => this.renderWall(room, side))}
+
       <heat-construction-picker
         label="Floor"
         .value=${room.floor.constructionId}
@@ -164,23 +158,38 @@ export class HeatRoomPanel extends LitElement {
     `;
   }
 
-  /** Apply a wall construction (and optional solid thickness) to all 4 walls. */
-  private setAllWalls(
-    room: Room,
-    constructionId: string,
-    thicknessMm?: number,
-  ): void {
+  /** A construction picker (and per-wall solid thickness) for one wall side. */
+  private renderWall(room: Room, side: WallSide) {
     const store = this.store.value;
-    if (!store) return;
-    for (const side of WALL_SIDES) {
+    if (!store) return null;
+    const wall = room.walls[side];
+    const set = (constructionId: string, thicknessMm?: number) =>
       store.setWallConstruction(room.id, side, constructionId, thicknessMm);
-    }
+
+    return html`
+      <heat-construction-picker
+        label=${WALL_LABELS[side]}
+        .value=${wall.constructionId}
+        .kinds=${['wall']}
+        @value-change=${(e: CustomEvent<string>) =>
+          set(e.detail, wall.thicknessMm)}
+      ></heat-construction-picker>
+      ${this.isSolid(wall.constructionId)
+        ? html`<heat-number-field
+            label="Thickness"
+            unit="mm"
+            step="10"
+            .value=${wall.thicknessMm ?? 0}
+            @value-change=${(e: CustomEvent<number>) =>
+              set(wall.constructionId, e.detail)}
+          ></heat-number-field>`
+        : null}
+    `;
   }
 
-  private isSolidWall(room: Room): boolean {
-    const id = room.walls.north.constructionId;
+  private isSolid(constructionId: string): boolean {
     const c = this.store.value?.project.library.constructions.find(
-      (x) => x.id === id,
+      (x) => x.id === constructionId,
     );
     return c?.buildUp === 'solid';
   }
