@@ -14,6 +14,8 @@ const TOOLS: { id: ToolId; label: string }[] = [
   { id: 'add-door', label: 'Door' },
   { id: 'place-emitter', label: 'Emitter' },
   { id: 'place-zone', label: 'Zone' },
+  { id: 'draw-pipe', label: 'Pipe' },
+  { id: 'place-source', label: 'Heat source' },
 ];
 
 /**

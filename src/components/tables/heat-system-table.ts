@@ -4,7 +4,8 @@ import {
   StoreController,
   EditorController,
 } from '../../state/store-controller.ts';
-import { formatKw, formatFlow } from '../../utils/format.ts';
+import type { PipeResult } from '../../types/results.ts';
+import { formatKw, formatFlow, formatPressure } from '../../utils/format.ts';
 import { kgsToLpm } from '../../constants/units.ts';
 
 /**
@@ -103,6 +104,44 @@ export class HeatSystemTable extends LitElement {
             <td class="num">${result.primaryMassFlowKgS.toFixed(4)} kg/s</td>
             <td class="num">
               ${kgsToLpm(result.primaryMassFlowKgS).toFixed(1)} L/min
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+      ${result.pipes.length > 0 ? this.renderPipes(result.pipes) : null}
+    `;
+  }
+
+  private renderPipes(pipes: PipeResult[]) {
+    const store = this.store.value!;
+    return html`
+      <table>
+        <thead>
+          <tr>
+            <th>Pipe section</th>
+            <th class="num">ID</th>
+            <th class="num">Length</th>
+            <th class="num">Velocity</th>
+            <th class="num">Δp</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${pipes.map(
+            (p) =>
+              html`<tr>
+                <td>${p.sectionId.slice(0, 8)}</td>
+                <td class="num">${p.idMm.toFixed(1)} mm</td>
+                <td class="num">${p.lengthM.toFixed(2)} m</td>
+                <td class="num">${p.velocityMS.toFixed(2)} m/s</td>
+                <td class="num">${p.pressureDropKpa.toFixed(2)} kPa</td>
+              </tr>`,
+          )}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4">Worst-path pressure drop</td>
+            <td class="num">
+              ${formatPressure(store.results().worstPathDropKpa)}
             </td>
           </tr>
         </tfoot>

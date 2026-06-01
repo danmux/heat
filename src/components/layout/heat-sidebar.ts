@@ -5,10 +5,11 @@ import '../panels/heat-design-conditions.ts';
 import '../panels/heat-room-panel.ts';
 import '../panels/heat-opening-panel.ts';
 import '../panels/heat-emitter-panel.ts';
+import '../panels/heat-pipe-panel.ts';
 
 /**
  * Contextual property-panel host. Shows the selection-specific panel (room,
- * opening, emitter/zone, and later pipe) when something is selected, otherwise
+ * opening, emitter/zone, pipe section) when something is selected, otherwise
  * the design-conditions panel.
  */
 @customElement('heat-sidebar')
@@ -37,6 +38,9 @@ export class HeatSidebar extends LitElement {
     }
     if (selection?.kind === 'emitter' || selection?.kind === 'zone') {
       return html`<heat-emitter-panel></heat-emitter-panel>`;
+    }
+    if (selection?.kind === 'section') {
+      return html`<heat-pipe-panel></heat-pipe-panel>`;
     }
     return html`<heat-design-conditions></heat-design-conditions>`;
   }

@@ -15,6 +15,12 @@ import type {
   EmitterZone,
   PlacedEmitter,
 } from '../types/emitters.ts';
+import type {
+  HeatSource,
+  PipeNode,
+  PipeNodeKind,
+  PipeSection,
+} from '../types/pipework.ts';
 import type { SystemResult } from '../types/results.ts';
 import { emptyProject } from '../data/empty-project.ts';
 import { newFloor, newRoom } from '../data/factories.ts';
@@ -308,6 +314,161 @@ export class HeatingStore extends EventTarget {
     this.project.library.emitterTypes =
       this.project.library.emitterTypes.filter((t) => t.id !== id);
     this.touch();
+  }
+
+  // --- Pipework ---
+
+  /** Create a pipe node, returning its id. */
+  addPipeNode(
+    floorLevel: number,
+    at: Point,
+    kind: PipeNodeKind = 'endpoint',
+    refId?: string,
+  ): string {
+    const node: PipeNode = { id: newId(), floorLevel, at, kind, refId };
+    this.project.pipework.nodes.push(node);
+    this.touch();
+    return node.id;
+  }
+
+  /** Find (or create) the pipe node attached to an emitter; returns its id. */
+  ensureEmitterNode(emitterId: string): string | undefined {
+    const existing = this.project.pipework.nodes.find(
+      (n) => n.kind === 'emitter' && n.refId === emitterId,
+    );
+    if (existing) return existing.id;
+    for (const floor of this.project.floors) {
+      const emitter = floor.emitters.find((e) => e.id === emitterId);
+      if (emitter) {
+        const id = this.addPipeNode(
+          floor.level,
+          emitter.at,
+          'emitter',
+          emitterId,
+        );
+        this.updateEmitter(emitterId, { pipeNodeId: id });
+        return id;
+      }
+    }
+    return undefined;
+  }
+
+  /** Add a pipe section between two nodes; returns its id. */
+  addPipeSection(
+    fromNodeId: string,
+    toNodeId: string,
+    fields: Partial<Omit<PipeSection, 'id' | 'fromNodeId' | 'toNodeId'>> = {},
+  ): string {
+    const from = this.project.pipework.nodes.find((n) => n.id === fromNodeId);
+    const section: PipeSection = {
+      id: newId(),
+      fromNodeId,
+      toNodeId,
+      floorLevel: fields.floorLevel ?? from?.floorLevel ?? 0,
+      material: fields.material ?? 'copper',
+      externalDiameterMm: fields.externalDiameterMm ?? 22,
+      fittingsAllowancePct: fields.fittingsAllowancePct ?? 10,
+      function: fields.function ?? 'flow-and-return',
+      isRiser: fields.isRiser,
+      riserSpanMm: fields.riserSpanMm,
+    };
+    this.project.pipework.sections.push(section);
+    this.touch();
+    return section.id;
+  }
+
+  updatePipeSection(id: string, patch: Partial<PipeSection>): void {
+    const s = this.project.pipework.sections.find((x) => x.id === id);
+    if (!s) return;
+    Object.assign(s, patch);
+    this.touch();
+  }
+
+  removePipeSection(id: string): void {
+    this.project.pipework.sections = this.project.pipework.sections.filter(
+      (s) => s.id !== id,
+    );
+    this.pruneOrphanNodes();
+    this.touch();
+  }
+
+  /** Split a section at `at`, inserting a tee node; returns the tee node id. */
+  insertTee(sectionId: string, at: Point): string | undefined {
+    const section = this.project.pipework.sections.find(
+      (s) => s.id === sectionId,
+    );
+    if (!section) return undefined;
+    const tee = this.addPipeNodeSilently(section.floorLevel, at, 'tee');
+    const second: PipeSection = {
+      ...section,
+      id: newId(),
+      fromNodeId: tee.id,
+      toNodeId: section.toNodeId,
+    };
+    section.toNodeId = tee.id;
+    this.project.pipework.sections.push(second);
+    this.touch();
+    return tee.id;
+  }
+
+  /** Place (or move) the heat source, creating its pipe node. */
+  setHeatSource(
+    floorLevel: number,
+    at: Point,
+    kind: HeatSource['kind'] = 'heat-pump',
+  ): void {
+    const existing = this.project.pipework.heatSource;
+    if (existing) {
+      const node = this.project.pipework.nodes.find(
+        (n) => n.id === existing.pipeNodeId,
+      );
+      if (node) {
+        node.at = at;
+        node.floorLevel = floorLevel;
+      }
+      existing.at = at;
+      existing.floorLevel = floorLevel;
+      existing.kind = kind;
+    } else {
+      const node = this.addPipeNodeSilently(floorLevel, at, 'heat-source');
+      const source: HeatSource = {
+        id: newId(),
+        kind,
+        floorLevel,
+        at,
+        pipeNodeId: node.id,
+      };
+      node.refId = source.id;
+      this.project.pipework.heatSource = source;
+    }
+    this.touch();
+  }
+
+  /** Create a node without touching (for internal multi-step mutations). */
+  private addPipeNodeSilently(
+    floorLevel: number,
+    at: Point,
+    kind: PipeNodeKind,
+  ): PipeNode {
+    const node: PipeNode = { id: newId(), floorLevel, at, kind };
+    this.project.pipework.nodes.push(node);
+    return node;
+  }
+
+  /** Drop endpoint/tee nodes no longer referenced by any section. */
+  private pruneOrphanNodes(): void {
+    const used = new Set<string>();
+    for (const s of this.project.pipework.sections) {
+      used.add(s.fromNodeId);
+      used.add(s.toNodeId);
+    }
+    const sourceNode = this.project.pipework.heatSource?.pipeNodeId;
+    this.project.pipework.nodes = this.project.pipework.nodes.filter(
+      (n) =>
+        used.has(n.id) ||
+        n.kind === 'emitter' ||
+        (sourceNode !== undefined && n.id === sourceNode),
+    );
   }
 
   // --- Construction library ---

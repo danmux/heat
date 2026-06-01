@@ -17,12 +17,15 @@ import {
   DEFAULT_WINDOW_CONSTRUCTION_ID,
 } from '../../data/standard-constructions.ts';
 import { DEFAULT_EMITTER_TYPE_ID } from '../../data/standard-emitters.ts';
-import type { RoomResult } from '../../types/results.ts';
+import type { PipeResult, RoomResult } from '../../types/results.ts';
+import type { PipeNode } from '../../types/pipework.ts';
 import { contains } from '../../geometry/rect.ts';
+import { snapToPoint } from '../../geometry/snapping.ts';
 import { renderGridLayer } from './heat-grid-layer.ts';
 import { renderRoomsLayer, type HandleId } from './heat-rooms-layer.ts';
 import { renderOpeningsLayer } from './heat-openings-layer.ts';
 import { renderEmittersLayer } from './heat-emitters-layer.ts';
+import { renderPipesLayer } from './heat-pipes-layer.ts';
 import { renderOverlayLayer } from './heat-overlay-layer.ts';
 import { clientToModel, viewScale, type ViewBox } from './viewbox.ts';
 
@@ -71,6 +74,7 @@ export class HeatFloorPlan extends LitElement {
   private liveRect?: Rect;
   private previewRect?: Rect;
   private fittedFloor?: number;
+  private pendingNodeId?: string;
 
   private get activeFloor(): Floor | undefined {
     const level = this.editor.value?.activeFloorLevel ?? 0;
@@ -84,6 +88,10 @@ export class HeatFloorPlan extends LitElement {
     if (floor && this.fittedFloor !== floor.level) {
       this.fittedFloor = floor.level;
       this.fitToContent(floor);
+    }
+    // Drop a half-finished pipe run when leaving the draw-pipe tool.
+    if (this.editor.value?.activeTool !== 'draw-pipe' && this.pendingNodeId) {
+      this.pendingNodeId = undefined;
     }
   }
 
@@ -118,6 +126,15 @@ export class HeatFloorPlan extends LitElement {
         selectedId: this.editor.value?.selection?.id,
         vb: this.vb,
       })}
+      ${renderPipesLayer({
+        nodes: this.pipeNodes(),
+        sections: this.activePipeSections(),
+        heatSource: this.activeHeatSource(),
+        results: this.pipeResults(),
+        selectedId: this.editor.value?.selection?.id,
+        pendingNodeId: this.pendingNodeId,
+        vb: this.vb,
+      })}
       ${renderOverlayLayer({ rooms, results: this.results(), vb: this.vb })}
       ${this.renderPreview()}
     </svg>`;
@@ -135,6 +152,31 @@ export class HeatFloorPlan extends LitElement {
         t.id,
         t,
       ]),
+    );
+  }
+
+  private pipeNodes(): Map<string, PipeNode> {
+    return new Map(
+      (this.store.value?.project.pipework.nodes ?? []).map((n) => [n.id, n]),
+    );
+  }
+
+  private activePipeSections() {
+    const level = this.editor.value?.activeFloorLevel ?? 0;
+    return (this.store.value?.project.pipework.sections ?? []).filter(
+      (s) => s.floorLevel === level,
+    );
+  }
+
+  private activeHeatSource() {
+    const hs = this.store.value?.project.pipework.heatSource;
+    const level = this.editor.value?.activeFloorLevel ?? 0;
+    return hs && hs.floorLevel === level ? hs : undefined;
+  }
+
+  private pipeResults(): Map<string, PipeResult> {
+    return new Map(
+      (this.store.value?.results().pipes ?? []).map((p) => [p.sectionId, p]),
     );
   }
 
@@ -180,7 +222,23 @@ export class HeatFloorPlan extends LitElement {
     const openingId = target.getAttribute('data-opening-id') ?? undefined;
     const emitterId = target.getAttribute('data-emitter-id') ?? undefined;
     const zoneId = target.getAttribute('data-zone-id') ?? undefined;
+    const sectionId = target.getAttribute('data-section-id') ?? undefined;
     const handle = target.getAttribute('data-handle') as HandleId | null;
+
+    if (editor.activeTool === 'place-source') {
+      this.store.value?.setHeatSource(
+        editor.activeFloorLevel,
+        snapPoint(model),
+      );
+      this.mode = 'none';
+      return;
+    }
+
+    if (editor.activeTool === 'draw-pipe') {
+      this.handlePipeClick(model, target);
+      this.mode = 'none';
+      return;
+    }
 
     if (editor.activeTool === 'draw-room') {
       this.mode = 'draw';
@@ -215,6 +273,11 @@ export class HeatFloorPlan extends LitElement {
     }
 
     // Select tool.
+    if (sectionId) {
+      editor.select({ kind: 'section', id: sectionId });
+      this.mode = 'none';
+      return;
+    }
     if (emitterId) {
       editor.select({ kind: 'emitter', id: emitterId });
       this.mode = 'none';
@@ -379,6 +442,56 @@ export class HeatFloorPlan extends LitElement {
       model,
     );
     if (id) editor.select({ kind: 'emitter', id });
+  }
+
+  /** Draw-pipe click: connect the pending node to the resolved node. */
+  private handlePipeClick(model: Point, target: Element): void {
+    const store = this.store.value;
+    const editor = this.editor.value;
+    if (!store || !editor) return;
+    const nodeId = this.resolvePipeNode(model, target);
+    if (!nodeId) return;
+
+    if (this.pendingNodeId && this.pendingNodeId !== nodeId) {
+      const id = store.addPipeSection(this.pendingNodeId, nodeId, {
+        floorLevel: editor.activeFloorLevel,
+      });
+      editor.select({ kind: 'section', id });
+    }
+    // Chain: the resolved node becomes the start of the next section.
+    this.pendingNodeId = nodeId;
+    this.requestUpdate();
+  }
+
+  /** Resolve the pipe node for a click: existing node/emitter/source/section
+   * (tee split) or a fresh endpoint, snapping to nearby nodes. */
+  private resolvePipeNode(model: Point, target: Element): string | undefined {
+    const store = this.store.value;
+    const editor = this.editor.value;
+    if (!store || !editor) return undefined;
+    const level = editor.activeFloorLevel;
+    const snapped = snapPoint(model);
+
+    const nodeId = target.getAttribute('data-node-id');
+    if (nodeId) return nodeId;
+    const emitterId = target.getAttribute('data-emitter-id');
+    if (emitterId) return store.ensureEmitterNode(emitterId);
+    if (target.getAttribute('data-source')) {
+      return store.project.pipework.heatSource?.pipeNodeId;
+    }
+    const sectionId = target.getAttribute('data-section-id');
+    if (sectionId) return store.insertTee(sectionId, snapped);
+
+    // Snap to a nearby existing node on this floor before creating one.
+    const near = snapToPoint(
+      snapped,
+      store.project.pipework.nodes
+        .filter((n) => n.floorLevel === level)
+        .map((n) => ({ xMm: n.at.xMm, yMm: n.at.yMm, id: n.id })),
+      300,
+    );
+    if (near) return near.id;
+    return store.addPipeNode(level, snapped, 'endpoint');
   }
 
   /** Add a window/door to the wall nearest the pointer on the active floor. */
