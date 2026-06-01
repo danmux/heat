@@ -1,6 +1,6 @@
 /**
  * Overlay layer (render helper). Read-only computed values drawn over the
- * geometry: per-room heat loss (kW) and — once emitters exist — the RED
+ * geometry: per-room heat loss (kW), per-room mass flow (L/min), and the RED
  * undersized highlight. `pointer-events: none` so interaction falls through to
  * the geometry layers below.
  */
@@ -9,6 +9,7 @@ import type { Room } from '../../types/rooms.ts';
 import type { RoomResult } from '../../types/results.ts';
 import type { ViewBox } from './viewbox.ts';
 import { viewScale } from './viewbox.ts';
+import { formatFlow } from '../../utils/format.ts';
 
 export interface OverlayLayerProps {
   rooms: Room[];
@@ -29,10 +30,16 @@ export function renderOverlayLayer(props: OverlayLayerProps): TemplateResult {
       const color = result.undersized
         ? 'var(--color-undersized)'
         : 'var(--color-accent)';
-      return svg`<text
-        x=${cx} y=${cy + font * 2.6} text-anchor="middle"
-        font-size=${font} font-weight="600" fill=${color}
-      >${kw} kW</text>`;
+      return svg`<g>
+        <text
+          x=${cx} y=${cy + font * 2.6} text-anchor="middle"
+          font-size=${font} font-weight="600" fill=${color}
+        >${kw} kW</text>
+        <text
+          x=${cx} y=${cy + font * 3.8} text-anchor="middle"
+          font-size=${font * 0.8} fill="var(--color-muted)"
+        >${formatFlow(result.massFlowKgS)}</text>
+      </g>`;
     })}
   </g>`;
 }

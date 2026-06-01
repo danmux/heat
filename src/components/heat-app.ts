@@ -10,6 +10,7 @@ import './layout/heat-statusbar.ts';
 import './editor/heat-floor-tabs.ts';
 import './editor/heat-floor-plan.ts';
 import './tables/heat-room-table.ts';
+import './tables/heat-system-table.ts';
 import './charts/heat-loss-chart.ts';
 import './dialogs/heat-project-dialog.ts';
 import './dialogs/heat-import-export.ts';
@@ -54,14 +55,40 @@ export class HeatApp extends LitElement {
       }
       .table-dock {
         flex: 0 0 auto;
-        max-height: 14rem;
+        max-height: 15rem;
         display: flex;
         border-top: 1px solid var(--color-border);
         background: var(--color-surface);
       }
-      .table-dock heat-room-table {
+      .tables {
         flex: 1;
         min-width: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .tables .tabs {
+        display: flex;
+        gap: var(--space-xs);
+        padding: var(--space-xs) var(--space-sm);
+        border-bottom: 1px solid var(--color-border);
+      }
+      .tables .tabs button {
+        background: transparent;
+        color: var(--color-muted);
+        border: none;
+        border-bottom: 2px solid transparent;
+        padding: var(--space-xs) var(--space-sm);
+        font: inherit;
+        cursor: pointer;
+      }
+      .tables .tabs button.active {
+        color: var(--color-accent);
+        border-bottom-color: var(--color-accent);
+      }
+      .tables .pane {
+        flex: 1;
+        min-height: 0;
         overflow: auto;
       }
       .table-dock heat-loss-chart {
@@ -85,6 +112,7 @@ export class HeatApp extends LitElement {
   @state() private ioOpen = false;
   @state() private constructionsOpen = false;
   @state() private emittersOpen = false;
+  @state() private dockTab: 'rooms' | 'system' = 'rooms';
 
   private readonly onStoreChange = (): void => this.requestUpdate();
 
@@ -115,7 +143,27 @@ export class HeatApp extends LitElement {
           <heat-floor-tabs></heat-floor-tabs>
           <heat-floor-plan></heat-floor-plan>
           <div class="table-dock">
-            <heat-room-table></heat-room-table>
+            <div class="tables">
+              <div class="tabs">
+                <button
+                  class=${this.dockTab === 'rooms' ? 'active' : ''}
+                  @click=${() => (this.dockTab = 'rooms')}
+                >
+                  Rooms
+                </button>
+                <button
+                  class=${this.dockTab === 'system' ? 'active' : ''}
+                  @click=${() => (this.dockTab = 'system')}
+                >
+                  System
+                </button>
+              </div>
+              <div class="pane">
+                ${this.dockTab === 'rooms'
+                  ? html`<heat-room-table></heat-room-table>`
+                  : html`<heat-system-table></heat-system-table>`}
+              </div>
+            </div>
             <heat-loss-chart></heat-loss-chart>
           </div>
         </main>
