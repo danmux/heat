@@ -17,3 +17,6 @@ npm-debug.log*
 # Vite / test caches
 .vite/
 coverage/
+
+# Claude Code worktree checkouts
+.claude/worktrees/
