@@ -31,6 +31,106 @@ export function snapRect(r: Rect, gridMm = DEFAULT_GRID_MM): Rect {
   };
 }
 
+/** Candidate edge coordinates (vertical xs, horizontal ys) of a set of rects. */
+export interface SnapEdges {
+  xs: number[];
+  ys: number[];
+}
+
+/** Collect the left/right (xs) and top/bottom (ys) edges of the rectangles. */
+export function collectEdges(rects: Rect[]): SnapEdges {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const r of rects) {
+    xs.push(r.xMm, r.xMm + r.wMm);
+    ys.push(r.yMm, r.yMm + r.hMm);
+  }
+  return { xs, ys };
+}
+
+/** Nearest candidate to `value` within `thresholdMm`, else undefined. */
+function nearestCandidate(
+  value: number,
+  candidates: number[],
+  thresholdMm: number,
+): number | undefined {
+  let best: number | undefined;
+  let bestDist = thresholdMm + EPSILON_MM;
+  for (const c of candidates) {
+    const d = Math.abs(c - value);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/** Snap a value to the nearest candidate edge within threshold, else the grid. */
+export function snapToCandidate(
+  value: number,
+  candidates: number[],
+  gridMm = DEFAULT_GRID_MM,
+  thresholdMm = DEFAULT_GRID_MM,
+): number {
+  return (
+    nearestCandidate(value, candidates, thresholdMm) ?? snapValue(value, gridMm)
+  );
+}
+
+/**
+ * Snap a point to nearby rectangle edges (so a room aligns flush with its
+ * neighbours), falling back to the grid on each axis independently.
+ */
+export function snapPointToEdges(
+  p: Point,
+  edges: SnapEdges,
+  gridMm = DEFAULT_GRID_MM,
+  thresholdMm = DEFAULT_GRID_MM,
+): Point {
+  return {
+    xMm: snapToCandidate(p.xMm, edges.xs, gridMm, thresholdMm),
+    yMm: snapToCandidate(p.yMm, edges.ys, gridMm, thresholdMm),
+  };
+}
+
+/**
+ * Snap a rectangle to nearby edges by aligning whichever of its left/right
+ * (and top/bottom) edges is closest to a neighbour edge — keeping its size —
+ * falling back to grid-snapping the origin per axis. Used while moving a room.
+ */
+export function snapRectToEdges(
+  r: Rect,
+  edges: SnapEdges,
+  gridMm = DEFAULT_GRID_MM,
+  thresholdMm = DEFAULT_GRID_MM,
+): Rect {
+  const xMm = snapAlongAxis(r.xMm, r.wMm, edges.xs, gridMm, thresholdMm);
+  const yMm = snapAlongAxis(r.yMm, r.hMm, edges.ys, gridMm, thresholdMm);
+  return { xMm, yMm, wMm: r.wMm, hMm: r.hMm };
+}
+
+/** Return the snapped origin for one axis (near edge wins; else grid). */
+function snapAlongAxis(
+  origin: number,
+  size: number,
+  candidates: number[],
+  gridMm: number,
+  thresholdMm: number,
+): number {
+  const near = nearestCandidate(origin, candidates, thresholdMm);
+  const far = nearestCandidate(origin + size, candidates, thresholdMm);
+  if (
+    near !== undefined &&
+    (far === undefined ||
+      Math.abs(near - origin) <= Math.abs(far - (origin + size)))
+  ) {
+    return near;
+  }
+  if (far !== undefined) return far - size;
+  return snapValue(origin, gridMm);
+}
+
 export interface WallProjection {
   side: WallSide;
   /** Position along the wall (mm from its start corner), clamped to the wall. */

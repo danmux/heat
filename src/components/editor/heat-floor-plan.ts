@@ -8,8 +8,10 @@ import type { Point, Rect } from '../../types/geometry.ts';
 import type { Floor, OpeningKind, Room } from '../../types/rooms.ts';
 import {
   snapPoint,
-  snapValue,
   projectToNearestWall,
+  collectEdges,
+  snapPointToEdges,
+  snapRectToEdges,
   DEFAULT_GRID_MM,
 } from '../../geometry/snapping.ts';
 import {
@@ -242,7 +244,7 @@ export class HeatFloorPlan extends LitElement {
 
     if (editor.activeTool === 'draw-room') {
       this.mode = 'draw';
-      const snapped = snapPoint(model);
+      const snapped = this.snapToRooms(model);
       this.previewRect = { xMm: snapped.xMm, yMm: snapped.yMm, wMm: 0, hMm: 0 };
       return;
     }
@@ -325,23 +327,41 @@ export class HeatFloorPlan extends LitElement {
       };
       return;
     }
-    if (this.mode === 'draw' || this.mode === 'draw-zone') {
+    if (this.mode === 'draw') {
+      // New room: snap its dragged corner to neighbouring room edges.
+      this.previewRect = rectFromPoints(
+        this.startModel,
+        this.snapToRooms(model),
+      );
+      this.requestUpdate();
+      return;
+    }
+    if (this.mode === 'draw-zone') {
       this.previewRect = rectFromPoints(this.startModel, snapPoint(model));
       this.requestUpdate();
       return;
     }
     if (!this.startRect) return;
     if (this.mode === 'move') {
-      const dx = snapValue(model.xMm - this.startModel.xMm);
-      const dy = snapValue(model.yMm - this.startModel.yMm);
-      this.liveRect = {
+      // Move by the raw pointer delta, then snap the whole rect to neighbours.
+      const moved = {
         ...this.startRect,
-        xMm: this.startRect.xMm + dx,
-        yMm: this.startRect.yMm + dy,
+        xMm: this.startRect.xMm + (model.xMm - this.startModel.xMm),
+        yMm: this.startRect.yMm + (model.yMm - this.startModel.yMm),
       };
+      this.liveRect = snapRectToEdges(
+        moved,
+        this.otherRoomEdges(this.dragRoomId),
+        DEFAULT_GRID_MM,
+        this.snapThresholdMm(),
+      );
       this.requestUpdate();
     } else if (this.mode === 'resize' && this.handle) {
-      this.liveRect = resizeRect(this.startRect, this.handle, snapPoint(model));
+      this.liveRect = resizeRect(
+        this.startRect,
+        this.handle,
+        this.snapToRooms(model, this.dragRoomId),
+      );
       this.requestUpdate();
     }
   }
@@ -427,6 +447,29 @@ export class HeatFloorPlan extends LitElement {
   /** The room on the active floor whose rectangle contains the point. */
   private roomAt(model: Point): Room | undefined {
     return this.activeFloor?.rooms.find((r) => contains(r.rect, model));
+  }
+
+  /** Edge snap tolerance in model units, scaled so it feels constant on screen. */
+  private snapThresholdMm(): number {
+    return viewScale(this.vb) * 12;
+  }
+
+  /** Edges of the active-floor rooms, excluding the one being dragged. */
+  private otherRoomEdges(excludeId?: string) {
+    const rects = (this.activeFloor?.rooms ?? [])
+      .filter((r) => r.id !== excludeId)
+      .map((r) => r.rect);
+    return collectEdges(rects);
+  }
+
+  /** Snap a point to neighbouring room edges, else the grid. */
+  private snapToRooms(model: Point, excludeId?: string): Point {
+    return snapPointToEdges(
+      model,
+      this.otherRoomEdges(excludeId),
+      DEFAULT_GRID_MM,
+      this.snapThresholdMm(),
+    );
   }
 
   /** Drop a default emitter into the room under the pointer. */
