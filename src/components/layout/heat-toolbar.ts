@@ -12,6 +12,8 @@ const TOOLS: { id: ToolId; label: string }[] = [
   { id: 'draw-room', label: 'Draw room' },
   { id: 'add-window', label: 'Window' },
   { id: 'add-door', label: 'Door' },
+  { id: 'place-emitter', label: 'Emitter' },
+  { id: 'place-zone', label: 'Zone' },
 ];
 
 /**
@@ -102,6 +104,7 @@ export class HeatToolbar extends LitElement {
       <button @click=${() => this.emit('open-constructions')}>
         Constructions…
       </button>
+      <button @click=${() => this.emit('open-emitters')}>Emitters…</button>
       <button @click=${() => this.emit('new-project')}>New</button>
       <button @click=${() => this.emit('open-projects')}>Projects…</button>
       <button @click=${() => this.emit('import-project')}>Import</button>

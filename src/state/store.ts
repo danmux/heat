@@ -9,6 +9,12 @@ import type {
   RoomType,
 } from '../types/rooms.ts';
 import type { Construction } from '../types/construction.ts';
+import type { Point } from '../types/geometry.ts';
+import type {
+  EmitterType,
+  EmitterZone,
+  PlacedEmitter,
+} from '../types/emitters.ts';
 import type { SystemResult } from '../types/results.ts';
 import { emptyProject } from '../data/empty-project.ts';
 import { newFloor, newRoom } from '../data/factories.ts';
@@ -229,6 +235,78 @@ export class HeatingStore extends EventTarget {
         (o) => o.id !== openingId,
       );
     }
+    this.touch();
+  }
+
+  // --- Emitters & zones ---
+
+  /** Place an emitter of the given type in a room; returns its id. */
+  addEmitter(
+    floorLevel: number,
+    roomId: string,
+    typeId: string,
+    at: Point,
+  ): string | undefined {
+    const floor = this.floorAt(floorLevel);
+    if (!floor) return undefined;
+    const emitter: PlacedEmitter = { id: newId(), typeId, roomId, at };
+    floor.emitters.push(emitter);
+    this.touch();
+    return emitter.id;
+  }
+
+  updateEmitter(emitterId: string, patch: Partial<PlacedEmitter>): void {
+    for (const floor of this.project.floors) {
+      const emitter = floor.emitters.find((e) => e.id === emitterId);
+      if (emitter) {
+        Object.assign(emitter, patch);
+        this.touch();
+        return;
+      }
+    }
+  }
+
+  removeEmitter(emitterId: string): void {
+    for (const floor of this.project.floors) {
+      floor.emitters = floor.emitters.filter((e) => e.id !== emitterId);
+    }
+    this.touch();
+  }
+
+  /** Add a new-emitter zone (a marked region) to a room; returns its id. */
+  addZone(floorLevel: number, roomId: string, rect: Rect): string | undefined {
+    const floor = this.floorAt(floorLevel);
+    if (!floor) return undefined;
+    const zone: EmitterZone = { id: newId(), roomId, rect };
+    floor.emitterZones.push(zone);
+    this.touch();
+    return zone.id;
+  }
+
+  removeZone(zoneId: string): void {
+    for (const floor of this.project.floors) {
+      floor.emitterZones = floor.emitterZones.filter((z) => z.id !== zoneId);
+    }
+    this.touch();
+  }
+
+  // --- Emitter type library ---
+
+  addEmitterType(type: EmitterType): void {
+    this.project.library.emitterTypes.push(type);
+    this.touch();
+  }
+
+  updateEmitterType(id: string, patch: Partial<EmitterType>): void {
+    const t = this.project.library.emitterTypes.find((x) => x.id === id);
+    if (!t) return;
+    Object.assign(t, patch);
+    this.touch();
+  }
+
+  removeEmitterType(id: string): void {
+    this.project.library.emitterTypes =
+      this.project.library.emitterTypes.filter((t) => t.id !== id);
     this.touch();
   }
 

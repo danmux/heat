@@ -53,6 +53,10 @@ export class HeatRoomTable extends LitElement {
       font-weight: 600;
       border-top: 2px solid var(--color-border);
     }
+    td.undersized {
+      color: var(--color-undersized);
+      font-weight: 600;
+    }
     .empty {
       color: var(--color-muted);
       padding: var(--space-md);
@@ -97,6 +101,7 @@ export class HeatRoomTable extends LitElement {
             <th class="num">Area</th>
             <th class="num">ACH</th>
             <th class="num">Loss</th>
+            <th class="num">Emitter</th>
           </tr>
         </thead>
         <tbody>
@@ -114,6 +119,11 @@ export class HeatRoomTable extends LitElement {
                 <td class="num">
                   ${result ? formatKw(result.totalLossW) : '—'}
                 </td>
+                <td class="num ${result?.undersized ? 'undersized' : ''}">
+                  ${result
+                    ? `${formatKw(result.emitterOutputW)}${result.undersized ? ' ⚠' : ''}`
+                    : '—'}
+                </td>
               </tr>`,
           )}
         </tbody>
@@ -121,6 +131,7 @@ export class HeatRoomTable extends LitElement {
           <tr>
             <td colspan="5">Whole house</td>
             <td class="num">${formatKw(store.results().totalLossW)}</td>
+            <td></td>
           </tr>
         </tfoot>
       </table>

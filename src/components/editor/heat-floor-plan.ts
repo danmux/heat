@@ -16,14 +16,17 @@ import {
   DEFAULT_DOOR_CONSTRUCTION_ID,
   DEFAULT_WINDOW_CONSTRUCTION_ID,
 } from '../../data/standard-constructions.ts';
+import { DEFAULT_EMITTER_TYPE_ID } from '../../data/standard-emitters.ts';
 import type { RoomResult } from '../../types/results.ts';
+import { contains } from '../../geometry/rect.ts';
 import { renderGridLayer } from './heat-grid-layer.ts';
 import { renderRoomsLayer, type HandleId } from './heat-rooms-layer.ts';
 import { renderOpeningsLayer } from './heat-openings-layer.ts';
+import { renderEmittersLayer } from './heat-emitters-layer.ts';
 import { renderOverlayLayer } from './heat-overlay-layer.ts';
 import { clientToModel, viewScale, type ViewBox } from './viewbox.ts';
 
-type DragMode = 'none' | 'pan' | 'move' | 'resize' | 'draw';
+type DragMode = 'none' | 'pan' | 'move' | 'resize' | 'draw' | 'draw-zone';
 
 const MIN_ROOM_MM = DEFAULT_GRID_MM;
 
@@ -108,6 +111,13 @@ export class HeatFloorPlan extends LitElement {
         selectedId: this.editor.value?.selection?.id,
         vb: this.vb,
       })}
+      ${renderEmittersLayer({
+        emitters: floor?.emitters ?? [],
+        zones: floor?.emitterZones ?? [],
+        types: this.emitterTypes(),
+        selectedId: this.editor.value?.selection?.id,
+        vb: this.vb,
+      })}
       ${renderOverlayLayer({ rooms, results: this.results(), vb: this.vb })}
       ${this.renderPreview()}
     </svg>`;
@@ -119,6 +129,15 @@ export class HeatFloorPlan extends LitElement {
     return new Map((result?.rooms ?? []).map((r) => [r.roomId, r]));
   }
 
+  private emitterTypes() {
+    return new Map(
+      (this.store.value?.project.library.emitterTypes ?? []).map((t) => [
+        t.id,
+        t,
+      ]),
+    );
+  }
+
   /** Apply any in-progress live drag rect to the rendered room set. */
   private renderRooms(rooms: Room[]): Room[] {
     if (!this.liveRect || !this.dragRoomId) return rooms;
@@ -128,11 +147,20 @@ export class HeatFloorPlan extends LitElement {
   }
 
   private renderPreview(): TemplateResult | null {
-    if (this.mode !== 'draw' || !this.previewRect) return null;
+    if (
+      (this.mode !== 'draw' && this.mode !== 'draw-zone') ||
+      !this.previewRect
+    ) {
+      return null;
+    }
     const r = this.previewRect;
+    const color =
+      this.mode === 'draw-zone'
+        ? 'var(--color-party)'
+        : 'var(--color-selected)';
     return svg`<rect
       x=${r.xMm} y=${r.yMm} width=${r.wMm} height=${r.hMm}
-      fill="rgba(45,212,191,0.15)" stroke="var(--color-selected)"
+      fill="rgba(45,212,191,0.15)" stroke=${color}
       stroke-width=${viewScale(this.vb) * 2} stroke-dasharray=${viewScale(this.vb) * 6}
     />`;
   }
@@ -150,6 +178,8 @@ export class HeatFloorPlan extends LitElement {
     const target = event.target as Element;
     const roomId = target.getAttribute('data-room-id') ?? undefined;
     const openingId = target.getAttribute('data-opening-id') ?? undefined;
+    const emitterId = target.getAttribute('data-emitter-id') ?? undefined;
+    const zoneId = target.getAttribute('data-zone-id') ?? undefined;
     const handle = target.getAttribute('data-handle') as HandleId | null;
 
     if (editor.activeTool === 'draw-room') {
@@ -171,7 +201,30 @@ export class HeatFloorPlan extends LitElement {
       return;
     }
 
+    if (editor.activeTool === 'place-emitter') {
+      this.placeEmitterAt(snapPoint(model));
+      this.mode = 'none';
+      return;
+    }
+
+    if (editor.activeTool === 'place-zone') {
+      this.mode = 'draw-zone';
+      const snapped = snapPoint(model);
+      this.previewRect = { xMm: snapped.xMm, yMm: snapped.yMm, wMm: 0, hMm: 0 };
+      return;
+    }
+
     // Select tool.
+    if (emitterId) {
+      editor.select({ kind: 'emitter', id: emitterId });
+      this.mode = 'none';
+      return;
+    }
+    if (zoneId) {
+      editor.select({ kind: 'zone', id: zoneId });
+      this.mode = 'none';
+      return;
+    }
     if (openingId) {
       editor.select({ kind: 'opening', id: openingId });
       this.mode = 'none';
@@ -209,7 +262,7 @@ export class HeatFloorPlan extends LitElement {
       };
       return;
     }
-    if (this.mode === 'draw') {
+    if (this.mode === 'draw' || this.mode === 'draw-zone') {
       this.previewRect = rectFromPoints(this.startModel, snapPoint(model));
       this.requestUpdate();
       return;
@@ -244,6 +297,21 @@ export class HeatFloorPlan extends LitElement {
           name: `Room ${(this.activeFloor?.rooms.length ?? 0) + 1}`,
         });
         if (id) editor.select({ kind: 'room', id });
+      }
+    } else if (
+      this.mode === 'draw-zone' &&
+      this.previewRect &&
+      store &&
+      editor
+    ) {
+      const r = this.previewRect;
+      const room = this.roomAt({
+        xMm: r.xMm + r.wMm / 2,
+        yMm: r.yMm + r.hMm / 2,
+      });
+      if (room && r.wMm >= MIN_ROOM_MM && r.hMm >= MIN_ROOM_MM) {
+        const id = store.addZone(editor.activeFloorLevel, room.id, r);
+        if (id) editor.select({ kind: 'zone', id });
       }
     } else if (
       (this.mode === 'move' || this.mode === 'resize') &&
@@ -291,6 +359,26 @@ export class HeatFloorPlan extends LitElement {
 
   private roomRect(roomId: string): Rect | undefined {
     return this.activeFloor?.rooms.find((r) => r.id === roomId)?.rect;
+  }
+
+  /** The room on the active floor whose rectangle contains the point. */
+  private roomAt(model: Point): Room | undefined {
+    return this.activeFloor?.rooms.find((r) => contains(r.rect, model));
+  }
+
+  /** Drop a default emitter into the room under the pointer. */
+  private placeEmitterAt(model: Point): void {
+    const store = this.store.value;
+    const editor = this.editor.value;
+    const room = this.roomAt(model);
+    if (!store || !editor || !room) return;
+    const id = store.addEmitter(
+      editor.activeFloorLevel,
+      room.id,
+      DEFAULT_EMITTER_TYPE_ID,
+      model,
+    );
+    if (id) editor.select({ kind: 'emitter', id });
   }
 
   /** Add a window/door to the wall nearest the pointer on the active floor. */
