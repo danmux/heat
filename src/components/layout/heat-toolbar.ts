@@ -1,12 +1,21 @@
 import { LitElement, html, css } from 'lit';
 import { customElement } from 'lit/decorators.js';
-import { StoreController } from '../../state/store-controller.ts';
+import {
+  StoreController,
+  EditorController,
+} from '../../state/store-controller.ts';
+import type { ToolId } from '../../state/selected.ts';
+
+/** Tools available in the editor toolbar (extended in later phases). */
+const TOOLS: { id: ToolId; label: string }[] = [
+  { id: 'select', label: 'Select' },
+  { id: 'draw-room', label: 'Draw room' },
+];
 
 /**
- * Top toolbar: project name + project actions. Tool selection (draw/select/…)
- * is added by the floor-plan editor in later phases. Project actions are
- * dispatched as bubbling events the shell (`heat-app`) handles by opening the
- * relevant dialog.
+ * Top toolbar: tool selection, project name, and project actions. Tools write
+ * to the transient editor state; project actions are dispatched as bubbling
+ * events the shell (`heat-app`) handles by opening the relevant dialog.
  */
 @customElement('heat-toolbar')
 export class HeatToolbar extends LitElement {
@@ -49,15 +58,37 @@ export class HeatToolbar extends LitElement {
     button:hover {
       border-color: var(--color-accent);
     }
+    button.tool.active {
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+    }
+    .divider {
+      width: 1px;
+      align-self: stretch;
+      background: var(--color-border);
+      margin: 0 var(--space-xs);
+    }
   `;
 
   private readonly store = new StoreController(this);
+  private readonly editor = new EditorController(this);
 
   override render() {
     const store = this.store.value;
+    const editor = this.editor.value;
     const name = store?.project.meta.name ?? '';
     return html`
       <span class="brand">Heat <span class="accent">·</span></span>
+      ${TOOLS.map(
+        (t) =>
+          html`<button
+            class="tool ${editor?.activeTool === t.id ? 'active' : ''}"
+            @click=${() => editor?.setTool(t.id)}
+          >
+            ${t.label}
+          </button>`,
+      )}
+      <span class="divider"></span>
       <input
         class="name"
         .value=${name}

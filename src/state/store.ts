@@ -1,7 +1,10 @@
 import { createContext } from '@lit/context';
 import type { DesignConditions, Project } from '../types/project.ts';
+import type { Rect } from '../types/geometry.ts';
+import type { Floor, Room, RoomType } from '../types/rooms.ts';
 import type { SystemResult } from '../types/results.ts';
 import { emptyProject } from '../data/empty-project.ts';
+import { newFloor, newRoom } from '../data/factories.ts';
 import { ResultsCache } from './results-cache.ts';
 import { Autosave } from '../persistence/autosave.ts';
 import {
@@ -91,6 +94,75 @@ export class HeatingStore extends EventTarget {
   setDesignConditions(patch: Partial<DesignConditions>): void {
     Object.assign(this.project.design, patch);
     this.touch();
+  }
+
+  // --- Floors ---
+
+  /** Add a new floor one level above the current top floor; returns its id. */
+  addFloor(): string {
+    const topLevel = this.project.floors.reduce(
+      (max, f) => Math.max(max, f.level),
+      -1,
+    );
+    const floor = newFloor(topLevel + 1);
+    this.project.floors.push(floor);
+    this.touch();
+    return floor.id;
+  }
+
+  removeFloor(level: number): void {
+    this.project.floors = this.project.floors.filter((f) => f.level !== level);
+    this.touch();
+  }
+
+  // --- Rooms ---
+
+  /** Add a room (in plan coordinates, mm) to the given floor; returns its id. */
+  addRoom(
+    floorLevel: number,
+    rect: Rect,
+    opts: { name?: string; type?: RoomType } = {},
+  ): string | undefined {
+    const floor = this.floorAt(floorLevel);
+    if (!floor) return undefined;
+    const room = newRoom(rect, opts);
+    floor.rooms.push(room);
+    this.touch();
+    return room.id;
+  }
+
+  /** Patch a room's scalar fields (name, type, rect, wall height, overrides). */
+  updateRoom(roomId: string, patch: Partial<Room>): void {
+    const room = this.findRoom(roomId);
+    if (!room) return;
+    Object.assign(room, patch);
+    this.touch();
+  }
+
+  removeRoom(roomId: string): void {
+    for (const floor of this.project.floors) {
+      const before = floor.rooms.length;
+      floor.rooms = floor.rooms.filter((r) => r.id !== roomId);
+      if (floor.rooms.length !== before) {
+        floor.emitters = floor.emitters.filter((e) => e.roomId !== roomId);
+        floor.emitterZones = floor.emitterZones.filter(
+          (z) => z.roomId !== roomId,
+        );
+      }
+    }
+    this.touch();
+  }
+
+  private floorAt(level: number): Floor | undefined {
+    return this.project.floors.find((f) => f.level === level);
+  }
+
+  private findRoom(roomId: string): Room | undefined {
+    for (const floor of this.project.floors) {
+      const room = floor.rooms.find((r) => r.id === roomId);
+      if (room) return room;
+    }
+    return undefined;
   }
 
   renameProject(name: string): void {

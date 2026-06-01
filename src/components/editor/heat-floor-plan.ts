@@ -1,0 +1,318 @@
+import { LitElement, html, css, svg, type TemplateResult } from 'lit';
+import { customElement, state, query } from 'lit/decorators.js';
+import {
+  StoreController,
+  EditorController,
+} from '../../state/store-controller.ts';
+import type { Rect } from '../../types/geometry.ts';
+import type { Floor, Room } from '../../types/rooms.ts';
+import {
+  snapPoint,
+  snapValue,
+  DEFAULT_GRID_MM,
+} from '../../geometry/snapping.ts';
+import { renderGridLayer } from './heat-grid-layer.ts';
+import { renderRoomsLayer, type HandleId } from './heat-rooms-layer.ts';
+import { clientToModel, viewScale, type ViewBox } from './viewbox.ts';
+
+type DragMode = 'none' | 'pan' | 'move' | 'resize' | 'draw';
+
+const MIN_ROOM_MM = DEFAULT_GRID_MM;
+
+/**
+ * The SVG floor-plan editor. Owns one `<svg>` viewport and the entire pointer
+ * FSM (select/move/resize, draw-room, pan, zoom); the layer modules are dumb
+ * render helpers. Edits flow one-directionally into the store on pointer-up.
+ */
+@customElement('heat-floor-plan')
+export class HeatFloorPlan extends LitElement {
+  static override styles = css`
+    :host {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: var(--color-bg);
+    }
+    svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    svg.select {
+      cursor: default;
+    }
+  `;
+
+  private readonly store = new StoreController(this);
+  private readonly editor = new EditorController(this);
+
+  @state() private vb: ViewBox = { x: -500, y: -500, w: 9000, h: 7000 };
+  @query('svg') private svgEl!: SVGSVGElement;
+
+  private mode: DragMode = 'none';
+  private pointerId?: number;
+  private startModel = { xMm: 0, yMm: 0 };
+  private startRect?: Rect;
+  private handle?: HandleId;
+  private dragRoomId?: string;
+  private liveRect?: Rect;
+  private previewRect?: Rect;
+  private fittedFloor?: number;
+
+  private get activeFloor(): Floor | undefined {
+    const level = this.editor.value?.activeFloorLevel ?? 0;
+    return this.store.value?.project.floors.find((f) => f.level === level);
+  }
+
+  override willUpdate(): void {
+    // Fit the view the first time we see a given floor (pre-render so the new
+    // viewBox is part of this same update cycle).
+    const floor = this.activeFloor;
+    if (floor && this.fittedFloor !== floor.level) {
+      this.fittedFloor = floor.level;
+      this.fitToContent(floor);
+    }
+  }
+
+  override render() {
+    const floor = this.activeFloor;
+    const rooms = this.renderRooms(floor?.rooms ?? []);
+    const tool = this.editor.value?.activeTool ?? 'select';
+    const vb = `${this.vb.x} ${this.vb.y} ${this.vb.w} ${this.vb.h}`;
+    return html`<svg
+      class=${tool === 'select' ? 'select' : ''}
+      viewBox=${vb}
+      @pointerdown=${this.onPointerDown}
+      @pointermove=${this.onPointerMove}
+      @pointerup=${this.onPointerUp}
+      @wheel=${this.onWheel}
+    >
+      ${renderGridLayer(this.vb)}
+      ${renderRoomsLayer({
+        rooms,
+        selectedId: this.editor.value?.selection?.id,
+        vb: this.vb,
+      })}
+      ${this.renderPreview()}
+    </svg>`;
+  }
+
+  /** Apply any in-progress live drag rect to the rendered room set. */
+  private renderRooms(rooms: Room[]): Room[] {
+    if (!this.liveRect || !this.dragRoomId) return rooms;
+    return rooms.map((r) =>
+      r.id === this.dragRoomId ? { ...r, rect: this.liveRect! } : r,
+    );
+  }
+
+  private renderPreview(): TemplateResult | null {
+    if (this.mode !== 'draw' || !this.previewRect) return null;
+    const r = this.previewRect;
+    return svg`<rect
+      x=${r.xMm} y=${r.yMm} width=${r.wMm} height=${r.hMm}
+      fill="rgba(45,212,191,0.15)" stroke="var(--color-selected)"
+      stroke-width=${viewScale(this.vb) * 2} stroke-dasharray=${viewScale(this.vb) * 6}
+    />`;
+  }
+
+  // --- Pointer FSM -------------------------------------------------------
+
+  private onPointerDown(event: PointerEvent): void {
+    const editor = this.editor.value;
+    if (!editor) return;
+    const model = this.toModel(event);
+    this.startModel = model;
+    this.pointerId = event.pointerId;
+    this.svgEl.setPointerCapture(event.pointerId);
+
+    const target = event.target as Element;
+    const roomId = target.getAttribute('data-room-id') ?? undefined;
+    const handle = target.getAttribute('data-handle') as HandleId | null;
+
+    if (editor.activeTool === 'draw-room') {
+      this.mode = 'draw';
+      const snapped = snapPoint(model);
+      this.previewRect = { xMm: snapped.xMm, yMm: snapped.yMm, wMm: 0, hMm: 0 };
+      return;
+    }
+
+    // Select tool.
+    if (roomId && handle) {
+      this.mode = 'resize';
+      this.handle = handle;
+      this.dragRoomId = roomId;
+      this.startRect = this.roomRect(roomId);
+      editor.select({ kind: 'room', id: roomId });
+      return;
+    }
+    if (roomId) {
+      this.mode = 'move';
+      this.dragRoomId = roomId;
+      this.startRect = this.roomRect(roomId);
+      editor.select({ kind: 'room', id: roomId });
+      return;
+    }
+    // Background → pan and clear selection.
+    this.mode = 'pan';
+    editor.select(undefined);
+  }
+
+  private onPointerMove(event: PointerEvent): void {
+    if (this.mode === 'none') return;
+    const model = this.toModel(event);
+
+    if (this.mode === 'pan') {
+      this.vb = {
+        ...this.vb,
+        x: this.vb.x - (model.xMm - this.startModel.xMm),
+        y: this.vb.y - (model.yMm - this.startModel.yMm),
+      };
+      return;
+    }
+    if (this.mode === 'draw') {
+      this.previewRect = rectFromPoints(this.startModel, snapPoint(model));
+      this.requestUpdate();
+      return;
+    }
+    if (!this.startRect) return;
+    if (this.mode === 'move') {
+      const dx = snapValue(model.xMm - this.startModel.xMm);
+      const dy = snapValue(model.yMm - this.startModel.yMm);
+      this.liveRect = {
+        ...this.startRect,
+        xMm: this.startRect.xMm + dx,
+        yMm: this.startRect.yMm + dy,
+      };
+      this.requestUpdate();
+    } else if (this.mode === 'resize' && this.handle) {
+      this.liveRect = resizeRect(this.startRect, this.handle, snapPoint(model));
+      this.requestUpdate();
+    }
+  }
+
+  private onPointerUp(): void {
+    const store = this.store.value;
+    const editor = this.editor.value;
+    if (this.pointerId !== undefined) {
+      this.svgEl.releasePointerCapture(this.pointerId);
+    }
+
+    if (this.mode === 'draw' && this.previewRect && store && editor) {
+      const r = this.previewRect;
+      if (r.wMm >= MIN_ROOM_MM && r.hMm >= MIN_ROOM_MM) {
+        const id = store.addRoom(editor.activeFloorLevel, r, {
+          name: `Room ${(this.activeFloor?.rooms.length ?? 0) + 1}`,
+        });
+        if (id) editor.select({ kind: 'room', id });
+      }
+    } else if (
+      (this.mode === 'move' || this.mode === 'resize') &&
+      this.liveRect &&
+      this.dragRoomId &&
+      store
+    ) {
+      store.updateRoom(this.dragRoomId, { rect: this.liveRect });
+    }
+
+    this.mode = 'none';
+    this.pointerId = undefined;
+    this.startRect = undefined;
+    this.handle = undefined;
+    this.dragRoomId = undefined;
+    this.liveRect = undefined;
+    this.previewRect = undefined;
+    this.requestUpdate();
+  }
+
+  private onWheel(event: WheelEvent): void {
+    event.preventDefault();
+    const focus = this.toModelXY(event.clientX, event.clientY);
+    const factor = event.deltaY > 0 ? 1.1 : 1 / 1.1;
+    const w = this.vb.w * factor;
+    const h = this.vb.h * factor;
+    // Keep the cursor's model point stationary while zooming.
+    this.vb = {
+      x: focus.xMm - ((focus.xMm - this.vb.x) * w) / this.vb.w,
+      y: focus.yMm - ((focus.yMm - this.vb.y) * h) / this.vb.h,
+      w,
+      h,
+    };
+  }
+
+  // --- Helpers -----------------------------------------------------------
+
+  private toModel(event: PointerEvent) {
+    return this.toModelXY(event.clientX, event.clientY);
+  }
+
+  private toModelXY(clientX: number, clientY: number) {
+    return clientToModel(this.svgEl, this.vb, clientX, clientY);
+  }
+
+  private roomRect(roomId: string): Rect | undefined {
+    return this.activeFloor?.rooms.find((r) => r.id === roomId)?.rect;
+  }
+
+  private fitToContent(floor: Floor): void {
+    if (floor.rooms.length === 0) {
+      this.vb = { x: -500, y: -500, w: 9000, h: 7000 };
+      return;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const r of floor.rooms) {
+      minX = Math.min(minX, r.rect.xMm);
+      minY = Math.min(minY, r.rect.yMm);
+      maxX = Math.max(maxX, r.rect.xMm + r.rect.wMm);
+      maxY = Math.max(maxY, r.rect.yMm + r.rect.hMm);
+    }
+    const pad = Math.max(1000, (maxX - minX) * 0.15, (maxY - minY) * 0.15);
+    this.vb = {
+      x: minX - pad,
+      y: minY - pad,
+      w: maxX - minX + pad * 2,
+      h: maxY - minY + pad * 2,
+    };
+  }
+}
+
+function rectFromPoints(
+  a: { xMm: number; yMm: number },
+  b: { xMm: number; yMm: number },
+): Rect {
+  return {
+    xMm: Math.min(a.xMm, b.xMm),
+    yMm: Math.min(a.yMm, b.yMm),
+    wMm: Math.abs(b.xMm - a.xMm),
+    hMm: Math.abs(b.yMm - a.yMm),
+  };
+}
+
+function resizeRect(
+  start: Rect,
+  handle: HandleId,
+  p: { xMm: number; yMm: number },
+): Rect {
+  const x0 = handle === 'nw' || handle === 'sw' ? p.xMm : start.xMm;
+  const y0 = handle === 'nw' || handle === 'ne' ? p.yMm : start.yMm;
+  const x1 = handle === 'ne' || handle === 'se' ? p.xMm : start.xMm + start.wMm;
+  const y1 = handle === 'sw' || handle === 'se' ? p.yMm : start.yMm + start.hMm;
+  const xMin = Math.min(x0, x1);
+  const yMin = Math.min(y0, y1);
+  return {
+    xMm: xMin,
+    yMm: yMin,
+    wMm: Math.max(MIN_ROOM_MM, Math.abs(x1 - x0)),
+    hMm: Math.max(MIN_ROOM_MM, Math.abs(y1 - y0)),
+  };
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'heat-floor-plan': HeatFloorPlan;
+  }
+}

@@ -7,6 +7,9 @@ import { EditorState, editorStateContext } from '../state/selected.ts';
 import './layout/heat-toolbar.ts';
 import './layout/heat-sidebar.ts';
 import './layout/heat-statusbar.ts';
+import './editor/heat-floor-tabs.ts';
+import './editor/heat-floor-plan.ts';
+import './tables/heat-room-table.ts';
 import './dialogs/heat-project-dialog.ts';
 import './dialogs/heat-import-export.ts';
 
@@ -38,18 +41,20 @@ export class HeatApp extends LitElement {
       main {
         flex: 1;
         min-width: 0;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      heat-floor-plan {
+        flex: 1;
+        min-height: 0;
+      }
+      .table-dock {
+        flex: 0 0 auto;
+        max-height: 14rem;
         overflow: auto;
-        padding: var(--space-xl);
-      }
-      .placeholder {
-        max-width: 42rem;
-        padding: var(--space-lg);
+        border-top: 1px solid var(--color-border);
         background: var(--color-surface);
-        border-radius: var(--radius);
-        line-height: 1.6;
-      }
-      code {
-        color: var(--color-accent);
       }
     `,
   ];
@@ -81,8 +86,6 @@ export class HeatApp extends LitElement {
   }
 
   override render() {
-    const project = this.store.project;
-    const roomCount = project.floors.reduce((n, f) => n + f.rooms.length, 0);
     return html`
       <heat-toolbar
         @new-project=${() => void this.store.newProject('New project')}
@@ -93,18 +96,11 @@ export class HeatApp extends LitElement {
       <div class="body">
         <heat-sidebar></heat-sidebar>
         <main>
-          <section class="placeholder">
-            <p>
-              <strong>${project.meta.name}</strong> — ${project.floors.length}
-              floor(s), ${roomCount} room(s).
-            </p>
-            <p>
-              Edit the design conditions in the sidebar. The drag-and-drop
-              floor-plan editor lands here in the next phase. Use
-              <code>Projects…</code>, <code>Import</code>, and
-              <code>Export</code> to manage and round-trip projects.
-            </p>
-          </section>
+          <heat-floor-tabs></heat-floor-tabs>
+          <heat-floor-plan></heat-floor-plan>
+          <div class="table-dock">
+            <heat-room-table></heat-room-table>
+          </div>
         </main>
       </div>
       <heat-statusbar></heat-statusbar>

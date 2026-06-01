@@ -1,11 +1,13 @@
 import { LitElement, html, css } from 'lit';
 import { customElement } from 'lit/decorators.js';
+import { EditorController } from '../../state/store-controller.ts';
 import '../panels/heat-design-conditions.ts';
+import '../panels/heat-room-panel.ts';
 
 /**
- * Contextual property-panel host. For now it shows the design-conditions
- * panel; later phases render the selection-specific panel (room, ceiling,
- * emitter, pipe) above it based on `EditorState.selection`.
+ * Contextual property-panel host. Shows the selection-specific panel (room,
+ * and later ceiling/emitter/pipe) when something is selected, otherwise the
+ * design-conditions panel.
  */
 @customElement('heat-sidebar')
 export class HeatSidebar extends LitElement {
@@ -21,7 +23,13 @@ export class HeatSidebar extends LitElement {
     }
   `;
 
+  private readonly editor = new EditorController(this);
+
   override render() {
+    const selection = this.editor.value?.selection;
+    if (selection?.kind === 'room') {
+      return html`<heat-room-panel></heat-room-panel>`;
+    }
     return html`<heat-design-conditions></heat-design-conditions>`;
   }
 }
