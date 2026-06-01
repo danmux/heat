@@ -16,9 +16,11 @@ import {
   DEFAULT_DOOR_CONSTRUCTION_ID,
   DEFAULT_WINDOW_CONSTRUCTION_ID,
 } from '../../data/standard-constructions.ts';
+import type { RoomResult } from '../../types/results.ts';
 import { renderGridLayer } from './heat-grid-layer.ts';
 import { renderRoomsLayer, type HandleId } from './heat-rooms-layer.ts';
 import { renderOpeningsLayer } from './heat-openings-layer.ts';
+import { renderOverlayLayer } from './heat-overlay-layer.ts';
 import { clientToModel, viewScale, type ViewBox } from './viewbox.ts';
 
 type DragMode = 'none' | 'pan' | 'move' | 'resize' | 'draw';
@@ -106,8 +108,15 @@ export class HeatFloorPlan extends LitElement {
         selectedId: this.editor.value?.selection?.id,
         vb: this.vb,
       })}
+      ${renderOverlayLayer({ rooms, results: this.results(), vb: this.vb })}
       ${this.renderPreview()}
     </svg>`;
+  }
+
+  /** Per-room results keyed by room id (read-only overlay data). */
+  private results(): Map<string, RoomResult> {
+    const result = this.store.value?.results();
+    return new Map((result?.rooms ?? []).map((r) => [r.roomId, r]));
   }
 
   /** Apply any in-progress live drag rect to the rendered room set. */

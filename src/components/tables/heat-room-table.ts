@@ -6,7 +6,7 @@ import {
 } from '../../state/store-controller.ts';
 import type { RoomResult } from '../../types/results.ts';
 import { areaM2 } from '../../geometry/rect.ts';
-import { formatAreaM2 } from '../../utils/format.ts';
+import { formatAreaM2, formatKw } from '../../utils/format.ts';
 
 /**
  * Live room list, built up during editing. One row per room across all floors
@@ -48,6 +48,10 @@ export class HeatRoomTable extends LitElement {
     }
     tr.selected td {
       background: var(--color-surface-2);
+    }
+    tfoot td {
+      font-weight: 600;
+      border-top: 2px solid var(--color-border);
     }
     .empty {
       color: var(--color-muted);
@@ -92,6 +96,7 @@ export class HeatRoomTable extends LitElement {
             <th>Type</th>
             <th class="num">Area</th>
             <th class="num">ACH</th>
+            <th class="num">Loss</th>
           </tr>
         </thead>
         <tbody>
@@ -106,9 +111,18 @@ export class HeatRoomTable extends LitElement {
                 <td>${room.type}</td>
                 <td class="num">${formatAreaM2(areaM2(room.rect))}</td>
                 <td class="num">${result ? result.achUsed.toFixed(2) : '—'}</td>
+                <td class="num">
+                  ${result ? formatKw(result.totalLossW) : '—'}
+                </td>
               </tr>`,
           )}
         </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="5">Whole house</td>
+            <td class="num">${formatKw(store.results().totalLossW)}</td>
+          </tr>
+        </tfoot>
       </table>
     `;
   }

@@ -10,6 +10,7 @@ import './layout/heat-statusbar.ts';
 import './editor/heat-floor-tabs.ts';
 import './editor/heat-floor-plan.ts';
 import './tables/heat-room-table.ts';
+import './charts/heat-loss-chart.ts';
 import './dialogs/heat-project-dialog.ts';
 import './dialogs/heat-import-export.ts';
 import './library/heat-construction-editor.ts';
@@ -53,9 +54,18 @@ export class HeatApp extends LitElement {
       .table-dock {
         flex: 0 0 auto;
         max-height: 14rem;
-        overflow: auto;
+        display: flex;
         border-top: 1px solid var(--color-border);
         background: var(--color-surface);
+      }
+      .table-dock heat-room-table {
+        flex: 1;
+        min-width: 0;
+        overflow: auto;
+      }
+      .table-dock heat-loss-chart {
+        flex: 0 0 22rem;
+        border-left: 1px solid var(--color-border);
       }
     `,
   ];
@@ -103,6 +113,7 @@ export class HeatApp extends LitElement {
           <heat-floor-plan></heat-floor-plan>
           <div class="table-dock">
             <heat-room-table></heat-room-table>
+            <heat-loss-chart></heat-loss-chart>
           </div>
         </main>
       </div>
