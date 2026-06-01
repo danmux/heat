@@ -3,6 +3,7 @@ import { customElement } from 'lit/decorators.js';
 import { EditorController } from '../../state/store-controller.ts';
 import '../panels/heat-design-conditions.ts';
 import '../panels/heat-room-panel.ts';
+import '../panels/heat-opening-panel.ts';
 
 /**
  * Contextual property-panel host. Shows the selection-specific panel (room,
@@ -29,6 +30,9 @@ export class HeatSidebar extends LitElement {
     const selection = this.editor.value?.selection;
     if (selection?.kind === 'room') {
       return html`<heat-room-panel></heat-room-panel>`;
+    }
+    if (selection?.kind === 'opening') {
+      return html`<heat-opening-panel></heat-opening-panel>`;
     }
     return html`<heat-design-conditions></heat-design-conditions>`;
   }

@@ -10,6 +10,8 @@ import type { ToolId } from '../../state/selected.ts';
 const TOOLS: { id: ToolId; label: string }[] = [
   { id: 'select', label: 'Select' },
   { id: 'draw-room', label: 'Draw room' },
+  { id: 'add-window', label: 'Window' },
+  { id: 'add-door', label: 'Door' },
 ];
 
 /**
@@ -97,6 +99,9 @@ export class HeatToolbar extends LitElement {
           store?.renameProject((e.target as HTMLInputElement).value)}
       />
       <span class="spacer"></span>
+      <button @click=${() => this.emit('open-constructions')}>
+        Constructions…
+      </button>
       <button @click=${() => this.emit('new-project')}>New</button>
       <button @click=${() => this.emit('open-projects')}>Projects…</button>
       <button @click=${() => this.emit('import-project')}>Import</button>

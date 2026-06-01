@@ -12,6 +12,7 @@ import './editor/heat-floor-plan.ts';
 import './tables/heat-room-table.ts';
 import './dialogs/heat-project-dialog.ts';
 import './dialogs/heat-import-export.ts';
+import './library/heat-construction-editor.ts';
 
 /**
  * Root application shell. Owns the single {@link HeatingStore} and the
@@ -71,6 +72,7 @@ export class HeatApp extends LitElement {
 
   @state() private projectsOpen = false;
   @state() private ioOpen = false;
+  @state() private constructionsOpen = false;
 
   private readonly onStoreChange = (): void => this.requestUpdate();
 
@@ -90,6 +92,7 @@ export class HeatApp extends LitElement {
       <heat-toolbar
         @new-project=${() => void this.store.newProject('New project')}
         @open-projects=${() => (this.projectsOpen = true)}
+        @open-constructions=${() => (this.constructionsOpen = true)}
         @import-project=${() => (this.ioOpen = true)}
         @export-project=${() => (this.ioOpen = true)}
       ></heat-toolbar>
@@ -112,6 +115,10 @@ export class HeatApp extends LitElement {
         .open=${this.ioOpen}
         @close=${() => (this.ioOpen = false)}
       ></heat-import-export>
+      <heat-construction-editor
+        .open=${this.constructionsOpen}
+        @close=${() => (this.constructionsOpen = false)}
+      ></heat-construction-editor>
     `;
   }
 }

@@ -4,15 +4,21 @@ import {
   StoreController,
   EditorController,
 } from '../../state/store-controller.ts';
-import type { Rect } from '../../types/geometry.ts';
-import type { Floor, Room } from '../../types/rooms.ts';
+import type { Point, Rect } from '../../types/geometry.ts';
+import type { Floor, OpeningKind, Room } from '../../types/rooms.ts';
 import {
   snapPoint,
   snapValue,
+  projectToNearestWall,
   DEFAULT_GRID_MM,
 } from '../../geometry/snapping.ts';
+import {
+  DEFAULT_DOOR_CONSTRUCTION_ID,
+  DEFAULT_WINDOW_CONSTRUCTION_ID,
+} from '../../data/standard-constructions.ts';
 import { renderGridLayer } from './heat-grid-layer.ts';
 import { renderRoomsLayer, type HandleId } from './heat-rooms-layer.ts';
+import { renderOpeningsLayer } from './heat-openings-layer.ts';
 import { clientToModel, viewScale, type ViewBox } from './viewbox.ts';
 
 type DragMode = 'none' | 'pan' | 'move' | 'resize' | 'draw';
@@ -95,6 +101,11 @@ export class HeatFloorPlan extends LitElement {
         selectedId: this.editor.value?.selection?.id,
         vb: this.vb,
       })}
+      ${renderOpeningsLayer({
+        rooms,
+        selectedId: this.editor.value?.selection?.id,
+        vb: this.vb,
+      })}
       ${this.renderPreview()}
     </svg>`;
   }
@@ -129,6 +140,7 @@ export class HeatFloorPlan extends LitElement {
 
     const target = event.target as Element;
     const roomId = target.getAttribute('data-room-id') ?? undefined;
+    const openingId = target.getAttribute('data-opening-id') ?? undefined;
     const handle = target.getAttribute('data-handle') as HandleId | null;
 
     if (editor.activeTool === 'draw-room') {
@@ -138,7 +150,24 @@ export class HeatFloorPlan extends LitElement {
       return;
     }
 
+    if (
+      editor.activeTool === 'add-window' ||
+      editor.activeTool === 'add-door'
+    ) {
+      this.addOpeningAt(
+        model,
+        editor.activeTool === 'add-window' ? 'window' : 'door',
+      );
+      this.mode = 'none';
+      return;
+    }
+
     // Select tool.
+    if (openingId) {
+      editor.select({ kind: 'opening', id: openingId });
+      this.mode = 'none';
+      return;
+    }
     if (roomId && handle) {
       this.mode = 'resize';
       this.handle = handle;
@@ -253,6 +282,50 @@ export class HeatFloorPlan extends LitElement {
 
   private roomRect(roomId: string): Rect | undefined {
     return this.activeFloor?.rooms.find((r) => r.id === roomId)?.rect;
+  }
+
+  /** Add a window/door to the wall nearest the pointer on the active floor. */
+  private addOpeningAt(model: Point, kind: OpeningKind): void {
+    const store = this.store.value;
+    const floor = this.activeFloor;
+    if (!store || !floor) return;
+
+    let best:
+      | { roomId: string; side: ReturnType<typeof projectToNearestWall> }
+      | undefined;
+    for (const room of floor.rooms) {
+      const proj = projectToNearestWall(room.rect, model);
+      if (!best || proj.distanceMm < best.side.distanceMm) {
+        best = { roomId: room.id, side: proj };
+      }
+    }
+    // Only attach when reasonably close to a wall.
+    if (!best || best.side.distanceMm > 1500) return;
+
+    const widthMm = kind === 'window' ? 1200 : 900;
+    const heightMm = kind === 'window' ? 1200 : 2000;
+    const room = floor.rooms.find((r) => r.id === best!.roomId)!;
+    const wallLen =
+      best.side.side === 'north' || best.side.side === 'south'
+        ? room.rect.wMm
+        : room.rect.hMm;
+    const offsetMm = Math.max(
+      0,
+      Math.min(best.side.offsetMm - widthMm / 2, wallLen - widthMm),
+    );
+
+    const id = store.addOpening(best.roomId, {
+      kind,
+      side: best.side.side,
+      offsetMm,
+      widthMm,
+      heightMm,
+      constructionId:
+        kind === 'window'
+          ? DEFAULT_WINDOW_CONSTRUCTION_ID
+          : DEFAULT_DOOR_CONSTRUCTION_ID,
+    });
+    if (id) this.editor.value?.select({ kind: 'opening', id });
   }
 
   private fitToContent(floor: Floor): void {
